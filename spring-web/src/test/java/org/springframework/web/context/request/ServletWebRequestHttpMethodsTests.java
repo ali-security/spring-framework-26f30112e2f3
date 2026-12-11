@@ -21,7 +21,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -282,6 +284,23 @@ class ServletWebRequestHttpMethodsTests {
 		servletRequest.addHeader("If-None-Match", multipleETags);
 
 		assertThat(request.checkNotModified(etag)).isTrue();
+		assertThat(servletResponse.getStatus()).isEqualTo(304);
+		assertThat(servletResponse.getHeader("ETag")).isEqualTo(etag);
+	}
+
+	@ParameterizedHttpMethodTest  // CVE-2024-38809
+	void checkNotModifiedIfNoneMatchWithLongWhitespaceRunIsParsedInLinearTime(String method) {
+		setUpRequest(method);
+
+		String etag = "\"etagvalue\"";
+		char[] whitespace = new char[100_000];
+		Arrays.fill(whitespace, ' ');
+		servletRequest.addHeader("If-None-Match", new String(whitespace) + "x" + etag);
+
+		long start = System.nanoTime();
+		assertThat(request.checkNotModified(etag)).isTrue();
+		assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+				.as("If-None-Match parsing time in ms").isLessThan(2000);
 		assertThat(servletResponse.getStatus()).isEqualTo(304);
 		assertThat(servletResponse.getHeader("ETag")).isEqualTo(etag);
 	}

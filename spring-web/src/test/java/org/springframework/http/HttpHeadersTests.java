@@ -35,6 +35,7 @@ import java.util.Locale;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -192,9 +193,15 @@ public class HttpHeadersTests {
 	}
 
 	@Test
-	public void illegalETag() {
+	public void illegalETagWithoutQuotes() {
 		String eTag = "v2.6";
 		assertThatIllegalArgumentException().isThrownBy(() -> headers.setETag(eTag));
+	}
+
+	@Test
+	public void illegalWeakETagWithoutLeadingQuote() {
+		String etag = "W/v2.6\"";
+		assertThatIllegalArgumentException().isThrownBy(() -> headers.setETag(etag));
 	}
 
 	@Test
@@ -246,6 +253,30 @@ public class HttpHeadersTests {
 		headers.setIfNoneMatch(ifNoneMatchList);
 		assertThat(headers.getIfNoneMatch()).contains("\"v2.6\"", "\"v2.7\"", "\"v2.8\"");
 		assertThat(headers.getFirst("If-None-Match")).as("Invalid If-None-Match header").isEqualTo("\"v2.6\", \"v2.7\", \"v2.8\"");
+	}
+
+	@Test  // CVE-2024-38809
+	public void ifMatchWithLongWhitespaceRunIsParsedInLinearTime() {
+		char[] whitespace = new char[100_000];
+		Arrays.fill(whitespace, ' ');
+		headers.setIfMatch(new String(whitespace) + "x\"v2.6\"");
+
+		long start = System.nanoTime();
+		assertThat(headers.getIfMatch()).containsExactly("\"v2.6\"");
+		assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+				.as("If-Match parsing time in ms").isLessThan(2000);
+	}
+
+	@Test  // CVE-2024-38809
+	public void ifNoneMatchWithLongWhitespaceRunIsParsedInLinearTime() {
+		char[] whitespace = new char[100_000];
+		Arrays.fill(whitespace, ' ');
+		headers.setIfNoneMatch(new String(whitespace));
+
+		long start = System.nanoTime();
+		assertThatIllegalArgumentException().isThrownBy(headers::getIfNoneMatch);
+		assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+				.as("If-None-Match parsing time in ms").isLessThan(2000);
 	}
 
 	@Test
